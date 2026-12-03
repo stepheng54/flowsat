@@ -17,6 +17,8 @@ from flowsat.puzzle import Coloring, Puzzle
 
 # cadical in pysat has no interruptible solve, so timeouts would not work
 DEFAULT_PYSAT_SOLVER = "glucose42"
+# incremental sat engine, the default solver switches engines after the first call
+Z3_LOGIC = "QF_FD"
 Z3_NO_TIMEOUT_MS = 2**32 - 1
 
 
@@ -31,6 +33,7 @@ class SolveResult:
 def solver_versions() -> dict[str, str]:
     return {
         "z3": z3.get_version_string(),
+        "z3-logic": Z3_LOGIC,
         "python-sat": pysat.__version__,
         "pysat-solver": DEFAULT_PYSAT_SOLVER,
     }
@@ -48,12 +51,14 @@ class Z3Backend:
     name = "z3"
 
     # clauses go in as one SMT-LIB string, building them through the python api is ~20x slower
+    # own context, in a shared one the result depends on what was solved before
     def __init__(self, cnf: CNF, *, seed: int = 0, timeout_s: float | None = 60.0) -> None:
         z3.set_param("sat.random_seed", seed)
         z3.set_param("smt.random_seed", seed)
-        self._solver = z3.Solver()
+        self._solver = z3.SolverFor(Z3_LOGIC, ctx=z3.Context())
         self._timeout_s = timeout_s
         self._num_vars = 0
+        self._prev_stats: dict[str, float] = {}
         self._load(cnf.clauses, cnf.num_vars)
 
     def _load(self, clauses: Sequence[Sequence[int]], num_vars: int) -> None:
@@ -74,8 +79,7 @@ class Z3Backend:
         t0 = time.perf_counter()
         result = self._solver.check()
         elapsed = time.perf_counter() - t0
-        st = self._solver.statistics()
-        stats = {key: st.get_key_value(key) for key in st.keys()}
+        stats = self._solve_stats()
         true_vars: frozenset[int] | None = None
         if result == z3.sat:
             model = self._solver.model()
@@ -83,6 +87,17 @@ class Z3Backend:
                 int(d.name()[1:]) for d in model.decls() if z3.is_true(model[d])
             )
         return SolveResult(status=str(result), true_vars=true_vars, time_s=elapsed, stats=stats)
+
+    # z3 counters can carry over between calls, report the difference for this call
+    def _solve_stats(self) -> dict[str, float]:
+        st = self._solver.statistics()
+        stats = {key: st.get_key_value(key) for key in st.keys()}
+        for key, total in list(stats.items()):
+            if key.endswith(("conflicts", "decisions")):
+                prev = self._prev_stats.get(key, 0)
+                self._prev_stats[key] = total
+                stats[key] = total - prev if total >= prev else total
+        return stats
 
 
 def _smt_clause(clause: Sequence[int]) -> str:

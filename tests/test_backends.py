@@ -3,7 +3,9 @@ from pysat.examples.genhard import PHP
 
 from flowsat.bruteforce import solve_all
 from flowsat.encodings.cnf import CNF
+from flowsat.encodings.eager import encode_eager
 from flowsat.encodings.local import encode_local
+from flowsat.generate import generate
 from flowsat.solvers import BACKENDS, enumerate_colorings, make_backend, solve_local
 from flowsat.validate import validate
 from tests.instances import ALL, STRAY
@@ -74,3 +76,24 @@ def test_timeout_gives_unknown(name):
     assert result.status == "unknown"
     assert result.true_vars is None
     assert result.time_s < 5
+
+
+# re-solving a refuted formula is nearly free, unless old conflicts are counted again
+@pytest.mark.parametrize("name", NAMES)
+def test_stats_are_per_call(name):
+    php = PHP(6)
+    backend = make_backend(name, _cnf(php.clauses, php.nv))
+    runs = [backend.solve().stats for _ in range(3)]
+    assert runs[2].get("conflicts", 0) <= 1
+
+
+# same puzzle and seed must do the same work, whatever ran earlier in the process
+@pytest.mark.parametrize("name", NAMES)
+def test_results_do_not_depend_on_earlier_solves(name):
+    cnf = encode_eager(generate(10, 10, 0)[0]).cnf
+    first = make_backend(name, cnf).solve()
+    make_backend(name, encode_local(generate(8, 8, 1)[0]).cnf).solve()
+    second = make_backend(name, cnf).solve()
+    assert first.true_vars == second.true_vars
+    for key in ("conflicts", "sat conflicts", "decisions", "sat decisions"):
+        assert first.stats.get(key) == second.stats.get(key)

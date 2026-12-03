@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from flowsat.encodings.local import LocalEncoding, encode_local
 from flowsat.puzzle import Cell, Coloring, Puzzle
-from flowsat.solvers import make_backend
+from flowsat.solvers import Backend, make_backend
 
 
 # same-colored components that contain neither endpoint of their color
@@ -52,13 +52,10 @@ class LazyResult:
     solve_times: list[float] = field(default_factory=list)
 
 
-# CEGAR loop: solve local, cut every stray cycle in the model, repeat until none are left
-def solve_lazy(
-    puzzle: Puzzle, *, backend: str = "z3", seed: int = 0, timeout_s: float | None = 60.0
-) -> LazyResult:
+# CEGAR loop: solve, cut every stray cycle in the model, repeat until none are left
+# time_s and the timeout cover the loop only, not building the formula
+def run_cegar(enc: LocalEncoding, solver: Backend, timeout_s: float | None = 60.0) -> LazyResult:
     t0 = time.perf_counter()
-    enc = encode_local(puzzle)
-    solver = make_backend(backend, enc.cnf, seed=seed, timeout_s=timeout_s)
     out = LazyResult("unknown", None, 0, 0, 0.0)
     while True:
         remaining = None if timeout_s is None else timeout_s - (time.perf_counter() - t0)
@@ -71,7 +68,7 @@ def solve_lazy(
             out.status = result.status
             break
         coloring = enc.decode(result.true_vars)
-        cycles = stray_cycles(puzzle, coloring)
+        cycles = stray_cycles(enc.puzzle, coloring)
         if not cycles:
             out.status, out.coloring = "sat", coloring
             break
@@ -81,3 +78,11 @@ def solve_lazy(
                 out.cuts += 1
     out.time_s = time.perf_counter() - t0
     return out
+
+
+def solve_lazy(
+    puzzle: Puzzle, *, backend: str = "z3", seed: int = 0, timeout_s: float | None = 60.0
+) -> LazyResult:
+    enc = encode_local(puzzle)
+    solver = make_backend(backend, enc.cnf, seed=seed, timeout_s=timeout_s)
+    return run_cegar(enc, solver, timeout_s)
