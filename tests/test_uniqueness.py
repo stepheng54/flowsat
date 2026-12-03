@@ -52,3 +52,10 @@ def test_main_writes_rows_and_refuses_to_overwrite(tmp_path):
     assert (tmp_path / "u.meta.json").exists()
     with pytest.raises(SystemExit):
         main(args)
+
+
+def test_main_reruns_chosen_seeds(tmp_path):
+    out = tmp_path / "u.csv"
+    main(["--sizes", "5", "--styles", "sparse", "--seeds", "3", "7", "--out", str(out)])
+    with out.open(newline="", encoding="utf-8") as f:
+        assert [(r["style"], r["seed"]) for r in csv.DictReader(f)] == [("sparse", "3"), ("sparse", "7")]

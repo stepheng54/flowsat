@@ -76,6 +76,9 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", nargs="+", type=int, default=list(SIZES))
     ap.add_argument("--count", type=int, default=50)
+    # rerun chosen puzzles, e.g. the unknown ones with a longer --timeout
+    ap.add_argument("--styles", nargs="+", choices=sorted(STYLES), default=list(STYLES))
+    ap.add_argument("--seeds", nargs="+", type=int, help="instead of 0 to count - 1")
     ap.add_argument("--timeout", type=float, default=60.0)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
@@ -83,7 +86,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.out.exists():
         raise SystemExit(f"{args.out} already exists, use a new --out")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    meta = {"timeout_s": args.timeout, "count": args.count, **machine_info()}
+    seeds = args.seeds if args.seeds is not None else list(range(args.count))
+    meta = {"timeout_s": args.timeout, "styles": args.styles, "seeds": seeds, **machine_info()}
     meta_path = args.out.with_suffix(".meta.json")
     meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
@@ -92,12 +96,12 @@ def main(argv: list[str] | None = None) -> None:
         writer = csv.DictWriter(f, FIELDS)
         writer.writeheader()
         for size in args.sizes:
-            for style in STYLES:
-                for seed in range(args.count):
+            for style in args.styles:
+                for seed in seeds:
                     rows.append(check(size, style, seed, args.timeout))
                     writer.writerow(rows[-1])
                     f.flush()
-                print(summarize(rows[-args.count :])[0], flush=True)
+                print(summarize(rows[-len(seeds) :])[0], flush=True)
 
 
 if __name__ == "__main__":
