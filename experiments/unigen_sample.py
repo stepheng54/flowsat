@@ -25,7 +25,10 @@ def main() -> None:
                 sampler.add_clause([int(x) for x in parts[:-1]])
     t0 = time.perf_counter()
     cells, hashes, samples = sampler.sample(num=num, sampling_set=sampling_set)
-    out = {"cells": cells, "hashes": hashes, "time_s": time.perf_counter() - t0, "samples": samples}
+    elapsed = time.perf_counter() - t0
+    # true literals only, the false ones make the file about 30x larger
+    samples = [[lit for lit in s if lit > 0] for s in samples]
+    out = {"cells": cells, "hashes": hashes, "time_s": elapsed, "samples": samples}
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(out, f)
 
